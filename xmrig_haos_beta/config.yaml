@@ -3,7 +3,7 @@ slug: xmrig_haos_beta
 description: >-
   All-in-One HAOS beta with MQTT, telemetry and CPU thermal protection.
   Installs separately from stable XMRig Miner (HAOS Safe).
-version: "2.0.0-beta.3"
+version: "2.0.0-beta.4"
 stage: experimental
 url: "https://github.com/Bearstorm/ha-xmrig-addon"
 arch:
