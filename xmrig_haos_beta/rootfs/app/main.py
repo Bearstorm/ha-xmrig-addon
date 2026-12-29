@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import signal
+import time
 import threading
 from collections.abc import Callable
 from typing import Protocol
@@ -16,10 +17,12 @@ from .miner_manager import MinerError, MinerManager, MinerState
 from .mining_state import MiningStateStore, StateStoreError
 from .xmrig_monitor import MinerSnapshot, XmrigMonitor
 from .resource_monitor import ResourceMonitor
+from .thermal import ThermalGuard
 
 LOG = logging.getLogger("xmrig-controller")
 POLL_INTERVAL_SECONDS = 1.0
 MONITOR_INTERVAL_SECONDS = 5.0
+IDLE_RESOURCE_INTERVAL_SECONDS = 60.0
 
 
 class ManagerProtocol(Protocol):
@@ -60,11 +63,14 @@ class Controller:
         stop_event: threading.Event | None = None,
         monitor: MonitorProtocol | None = None,
         monitor_interval: float = MONITOR_INTERVAL_SECONDS,
+        idle_resource_interval: float = IDLE_RESOURCE_INTERVAL_SECONDS,
         publisher: PublisherProtocol | None = None,
         state_store: MiningStateStore | None = None,
         resource_monitor: ResourceMonitor | None = None,
+        thermal_guard: ThermalGuard | None = None,
+        auto_start: bool = False,
     ) -> None:
-        if poll_interval <= 0 or monitor_interval <= 0:
+        if poll_interval <= 0 or monitor_interval <= 0 or idle_resource_interval <= 0:
             raise ValueError("poll intervals must be positive")
         self._manager = manager
         self._poll_interval = poll_interval
@@ -73,12 +79,18 @@ class Controller:
         self._publisher = publisher
         self._state_store = state_store
         self._resource_monitor = resource_monitor
+        self._thermal_guard = thermal_guard
+        self._auto_start = auto_start
+        self._thermal_next = 0.0
+        self._thermal_latched = False
         self._resource_thread: threading.Thread | None = None
         self._armed_by_this_session = False
         self._failed_off_persistence = False
         self._monitor_interval = monitor_interval
         self._monitor_stop = threading.Event()
         self._monitor_wake = threading.Event()
+        self._resource_wake = threading.Event()
+        self._idle_resource_interval = max(monitor_interval, idle_resource_interval)
         self._monitor_thread: threading.Thread | None = None
         self._snapshot_lock = threading.Lock()
         self._snapshot = MinerSnapshot(False, error="miner_not_running")
@@ -94,6 +106,7 @@ class Controller:
         self._stop_event.set()
         self._monitor_stop.set()
         self._monitor_wake.set()
+        self._resource_wake.set()
 
     def _update_process(self, state: MinerState) -> None:
         pid = self._manager.pid if state == MinerState.RUNNING else None
@@ -106,6 +119,7 @@ class Controller:
                 False, error="awaiting_api" if pid is not None else "miner_not_running"
             )
         self._monitor_wake.set()
+        self._resource_wake.set()
         if pid is None:
             self._publish_snapshot(MinerSnapshot(False, error="miner_not_running"), process_running=False)
 
@@ -144,6 +158,7 @@ class Controller:
     def _resources_loop(self) -> None:
         """Publish cgroup stats even while mining is OFF; fail closed on errors."""
         while not self._monitor_stop.is_set():
+            pid = None
             try:
                 with self._snapshot_lock:
                     pid = self._current_pid
@@ -154,7 +169,10 @@ class Controller:
                     publish(sample)
             except Exception:
                 LOG.warning("Optional resource telemetry failed")
-            self._monitor_stop.wait(self._monitor_interval)
+            # Mining OFF needs no 5 s samples; they only fill the HA recorder.
+            self._resource_wake.wait(
+                self._monitor_interval if pid is not None else self._idle_resource_interval)
+            self._resource_wake.clear()
 
     def _publish_snapshot(self, snapshot: MinerSnapshot, *, process_running: bool) -> None:
         if self._publisher is None:
@@ -163,6 +181,45 @@ class Controller:
             self._publisher.publish(snapshot, process_running=process_running)
         except Exception:
             LOG.warning("Optional MQTT publisher failed; mining continues")
+
+    def _thermal_check(self, force=False):
+        guard = self._thermal_guard
+        if guard is None or not guard.enabled:
+            return True
+        if self._thermal_latched and not force:
+            return False
+        # An explicit ON request may recheck the sensor after a thermal trip.
+        # Periodic polling must never restart mining automatically.
+        now = time.monotonic()
+        if not force and now < self._thermal_next:
+            return True
+        self._thermal_next = now + 30
+        safe, reason, temperature = guard.check()
+        if safe:
+            if force:
+                self._thermal_latched = False
+            return True
+        self._thermal_latched = True
+        LOG.warning("Thermal protection tripped: %s", reason)
+        if self._state_store is not None:
+            try:
+                self._state_store.mark_thermal()
+                self._state_store.clear_manual()
+                self._state_store.save(False)
+            except StateStoreError:
+                self._failed_off_persistence = True
+                LOG.warning("Thermal OFF persistence failed; startup guard retained")
+        if self._manager.desired_running:
+            self._manager.stop()
+            self._update_process(MinerState.STOPPED)
+        if self._state_store is not None and not self._failed_off_persistence:
+            try:
+                self._state_store.disarm()
+                self._armed_by_this_session = False
+            except StateStoreError:
+                LOG.warning("Thermal guard marker retained")
+        guard.notify(reason, temperature)
+        return False
 
     def _apply_mqtt_command(self) -> None:
         """Apply one bounded MQTT request only from the Controller thread."""
@@ -179,6 +236,8 @@ class Controller:
             if self._state_store is not None:
                 try:
                     self._state_store.save(False)
+                    self._state_store.clear_manual()
+                    # OFF must never clear a thermal trip; only a checked ON may do so.
                 except StateStoreError:
                     saved_off = False
                     self._failed_off_persistence = True
@@ -194,12 +253,17 @@ class Controller:
                 except StateStoreError:
                     LOG.warning("Unable to clear startup guard; next startup will remain OFF")
         elif command == "ON" and not self._manager.desired_running:
+            if not self._thermal_check(force=True):
+                LOG.warning("Mining ON rejected by thermal protection")
+                return
             if self._state_store is not None:
                 try:
                     # Arm guard first, before storing ON or spawning a process.
                     self._state_store.arm()
                     self._armed_by_this_session = True
                     self._state_store.save(True)
+                    self._state_store.clear_manual()
+                    self._state_store.clear_thermal()
                 except StateStoreError:
                     LOG.warning("Unable to safely arm mining; miner remains stopped")
                     return
@@ -230,18 +294,41 @@ class Controller:
                 should_start = True
                 if self._state_store is not None:
                     try:
-                        should_start = self._state_store.load()
+                        first_start = self._state_store.is_first_start() if self._auto_start else False
+                        saved_on = self._state_store.load()
+                        pending_manual = self._state_store.manual_pending()
+                        thermal_trip = self._state_store.thermal_tripped()
+                        # Automatic mode is a startup policy, not the persisted
+                        # runtime MQTT ON/OFF preference. A prior MQTT OFF
+                        # must not prevent the next automatic startup.
+                        # Thermal and crash latches remain authoritative.
+                        should_start = self._auto_start and not thermal_trip
                         if self._state_store.guard_exists():
                             LOG.warning("Unclean previous shutdown; mining remains OFF")
                             should_start = False
+                        elif not self._auto_start:
+                            # Explicit manual mode can later transition back to auto.
+                            # Never erase a thermal safety latch or an unknown legacy OFF.
+                            # A user-selected manual session records the mode,
+                            # even when an older version already persisted OFF.
+                            # Thermal and crash safety latches remain authoritative.
+                            self._state_store.mark_manual()
+                            self._state_store.save(False)
+                            should_start = False
                         if should_start:
-                            # A crash while running leaves the guard in place.
+                            # Persist the startup request before spawning the miner.
+                            # An unexpected crash must never silently restart mining.
                             self._state_store.arm()
                             self._armed_by_this_session = True
+                            # Record ON for the active session. This does not
+                            # override the thermal or crash startup guards.
+                            self._state_store.save(True)
+                            if pending_manual:
+                                self._state_store.clear_manual()
                     except StateStoreError:
                         LOG.warning("Unsafe mining state or storage; starting safely OFF")
                         should_start = False
-                if should_start:
+                if should_start and self._thermal_check(force=True):
                     self._manager.start()
                 else:
                     self._publish_snapshot(
@@ -250,6 +337,7 @@ class Controller:
                     )
                 self._update_process(self._manager.state)
             while not self._stop_event.is_set():
+                self._thermal_check()
                 self._apply_mqtt_command()
                 state = self._manager.reconcile()
                 self._update_process(state)
@@ -268,6 +356,7 @@ class Controller:
         finally:
             self._monitor_stop.set()
             self._monitor_wake.set()
+            self._resource_wake.set()
             try:
                 self._manager.shutdown()
             except (MinerError, OSError):
@@ -357,8 +446,15 @@ def main(
             resource_monitor = resource_monitor_factory()
         except (OSError, ValueError):
             LOG.warning("Optional resource monitor unavailable")
+    try:
+        thermal_guard = ThermalGuard() if config_loader is load_config else None
+    except (OSError, ValueError, TypeError):
+        LOG.error("Invalid thermal configuration; startup blocked")
+        return 1
     controller = Controller(manager, monitor=monitor, publisher=publisher,
-                            state_store=state_store, resource_monitor=resource_monitor)
+                            state_store=state_store, resource_monitor=resource_monitor,
+                            thermal_guard=thermal_guard,
+                            auto_start=(thermal_guard is not None and thermal_guard.start_mode == "automatic"))
     previous_handlers: dict[signal.Signals, object] = {}
     try:
         if install_signals:
