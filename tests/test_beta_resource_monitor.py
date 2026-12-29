@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from xmrig_haos_beta.rootfs.app.main import Controller
+from xmrig_haos_beta.rootfs.app.miner_manager import MinerState
 from xmrig_haos_beta.rootfs.app.resource_monitor import ResourceMonitor, ResourceSnapshot
 from xmrig_haos_beta.rootfs.app.mqtt_discovery import DiscoveryPayloads
 
@@ -96,6 +100,107 @@ class ResourceTests(unittest.TestCase):
         data = json.loads(resource.payload)
         self.assertEqual(data["container_ram_mib"], 20.0)
         self.assertIsNone(data["process_cpu_percent"])
+
+
+class IdleTelemetryIntervalTests(unittest.TestCase):
+    """Mining OFF must sample slowly; Mining ON and shutdown must react at once."""
+
+    class Manager:
+        state = MinerState.STOPPED
+        pid = None
+        last_error = None
+        retry_at = None
+        desired_running = False
+
+        def start(self):
+            self.state, self.pid, self.desired_running = MinerState.RUNNING, 5, True
+            return True
+
+        def stop(self, timeout=10.0):
+            self.state, self.pid, self.desired_running = MinerState.STOPPED, None, False
+
+        def reconcile(self):
+            return self.state
+
+        def shutdown(self, timeout=10.0):
+            self.stop()
+
+    class Publisher:
+        def __init__(self):
+            self.pids = []
+
+        def start(self):
+            return True
+
+        def publish(self, snapshot, *, process_running):
+            return True
+
+        def publish_resources(self, pid):
+            self.pids.append(pid)
+
+        def close(self):
+            pass
+
+    class Resources:
+        def poll(self, pid):
+            return pid
+
+    def wait_for(self, condition, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "condition was not reached")
+            time.sleep(0.005)
+
+    def test_idle_is_slow_and_start_and_shutdown_wake_the_worker(self):
+        manager, publisher = self.Manager(), self.Publisher()
+        controller = Controller(manager, poll_interval=0.01, monitor_interval=0.02,
+                                idle_resource_interval=30.0, publisher=publisher,
+                                resource_monitor=self.Resources(),
+                                state_store=self.OffStore())
+        worker = threading.Thread(target=controller.run)
+        worker.start()
+        try:
+            self.wait_for(lambda: publisher.pids)
+            time.sleep(0.3)
+            self.assertEqual(publisher.pids, [None])
+            manager.start()
+            self.wait_for(lambda: publisher.pids.count(5) >= 3)
+            manager.stop()
+            self.wait_for(lambda: publisher.pids[-1] is None)
+        finally:
+            controller.request_shutdown()
+            worker.join(timeout=5.0)
+        self.assertFalse(worker.is_alive())
+
+    def test_idle_interval_is_never_faster_than_active(self):
+        controller = Controller(self.Manager(), monitor_interval=5.0,
+                                idle_resource_interval=1.0)
+        self.assertEqual(controller._idle_resource_interval, 5.0)
+
+    def test_non_positive_idle_interval_is_rejected(self):
+        with self.assertRaises(ValueError):
+            Controller(self.Manager(), idle_resource_interval=0)
+
+    class OffStore:
+        """Manual start mode: the miner stays OFF until started explicitly."""
+
+        def load(self):
+            return False
+
+        def manual_pending(self):
+            return False
+
+        def thermal_tripped(self):
+            return False
+
+        def guard_exists(self):
+            return False
+
+        def mark_manual(self):
+            pass
+
+        def save(self, running):
+            pass
 
 
 if __name__ == "__main__":

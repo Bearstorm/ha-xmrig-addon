@@ -407,7 +407,8 @@ jobs:
 
   local-mqtt-integration:
     name: Test MQTT against isolated loopback Mosquitto
-    runs-on: ubuntu-latest
+    # The broker does not start on the Ubuntu 26.04 runner with this /tmp config.
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
       contents: read

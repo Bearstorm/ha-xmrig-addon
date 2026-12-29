@@ -22,6 +22,7 @@ from .thermal import ThermalGuard
 LOG = logging.getLogger("xmrig-controller")
 POLL_INTERVAL_SECONDS = 1.0
 MONITOR_INTERVAL_SECONDS = 5.0
+IDLE_RESOURCE_INTERVAL_SECONDS = 60.0
 
 
 class ManagerProtocol(Protocol):
@@ -62,13 +63,14 @@ class Controller:
         stop_event: threading.Event | None = None,
         monitor: MonitorProtocol | None = None,
         monitor_interval: float = MONITOR_INTERVAL_SECONDS,
+        idle_resource_interval: float = IDLE_RESOURCE_INTERVAL_SECONDS,
         publisher: PublisherProtocol | None = None,
         state_store: MiningStateStore | None = None,
         resource_monitor: ResourceMonitor | None = None,
         thermal_guard: ThermalGuard | None = None,
         auto_start: bool = False,
     ) -> None:
-        if poll_interval <= 0 or monitor_interval <= 0:
+        if poll_interval <= 0 or monitor_interval <= 0 or idle_resource_interval <= 0:
             raise ValueError("poll intervals must be positive")
         self._manager = manager
         self._poll_interval = poll_interval
@@ -87,6 +89,8 @@ class Controller:
         self._monitor_interval = monitor_interval
         self._monitor_stop = threading.Event()
         self._monitor_wake = threading.Event()
+        self._resource_wake = threading.Event()
+        self._idle_resource_interval = max(monitor_interval, idle_resource_interval)
         self._monitor_thread: threading.Thread | None = None
         self._snapshot_lock = threading.Lock()
         self._snapshot = MinerSnapshot(False, error="miner_not_running")
@@ -102,6 +106,7 @@ class Controller:
         self._stop_event.set()
         self._monitor_stop.set()
         self._monitor_wake.set()
+        self._resource_wake.set()
 
     def _update_process(self, state: MinerState) -> None:
         pid = self._manager.pid if state == MinerState.RUNNING else None
@@ -114,6 +119,7 @@ class Controller:
                 False, error="awaiting_api" if pid is not None else "miner_not_running"
             )
         self._monitor_wake.set()
+        self._resource_wake.set()
         if pid is None:
             self._publish_snapshot(MinerSnapshot(False, error="miner_not_running"), process_running=False)
 
@@ -152,6 +158,7 @@ class Controller:
     def _resources_loop(self) -> None:
         """Publish cgroup stats even while mining is OFF; fail closed on errors."""
         while not self._monitor_stop.is_set():
+            pid = None
             try:
                 with self._snapshot_lock:
                     pid = self._current_pid
@@ -162,7 +169,10 @@ class Controller:
                     publish(sample)
             except Exception:
                 LOG.warning("Optional resource telemetry failed")
-            self._monitor_stop.wait(self._monitor_interval)
+            # Mining OFF needs no 5 s samples; they only fill the HA recorder.
+            self._resource_wake.wait(
+                self._monitor_interval if pid is not None else self._idle_resource_interval)
+            self._resource_wake.clear()
 
     def _publish_snapshot(self, snapshot: MinerSnapshot, *, process_running: bool) -> None:
         if self._publisher is None:
@@ -346,6 +356,7 @@ class Controller:
         finally:
             self._monitor_stop.set()
             self._monitor_wake.set()
+            self._resource_wake.set()
             try:
                 self._manager.shutdown()
             except (MinerError, OSError):
