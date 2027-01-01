@@ -4,7 +4,7 @@
 - Add fail-closed CPU thermal guard with configurable temperature limit.
 - Persist thermal lock across restarts and require explicit reset.
 - Recognize Intel, AMD and selected ARM CPU thermal sensors.
-- ARM64 builds are not yet supported.
+- ARM64 is supported by HAOS Safe only.
 
 ## 6.21.7
 - Switched base image to Debian (bookworm) to reliably install msr-tools via apt
