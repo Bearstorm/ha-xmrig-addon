@@ -8,6 +8,7 @@ RUN set -eux; \
       ca-certificates \
       wget \
       tar \
+      python3 \
       jq \
       msr-tools \
       kmod; \
@@ -23,6 +24,7 @@ RUN set -eux; \
 COPY rootfs/run.sh /run.sh
 RUN chmod a+x /run.sh
 
-ENTRYPOINT ["/bin/bash", "/run.sh"]
+COPY rootfs/thermal_guard.py /thermal_guard.py
+ENTRYPOINT ["python3", "/thermal_guard.py"]
 
 
