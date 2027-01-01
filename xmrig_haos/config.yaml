@@ -20,6 +20,7 @@ host_pid: false
 
 options:
   thermal_limit: 60
+  thermal_reset: false
   pool: "pool.supportxmr.com"
   port: 443
   wallet: ""
@@ -29,6 +30,7 @@ options:
 
 schema:
   thermal_limit: int(40,90)
+  thermal_reset: bool
   pool: str
   port: int
   wallet: str
