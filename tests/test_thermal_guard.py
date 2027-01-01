@@ -19,5 +19,21 @@ class ThermalTests(unittest.TestCase):
                 with patch.object(guard.glob, "glob", return_value=[]), patch.object(guard.Path, "glob", return_value=[]):
                     self.assertIsNone(guard.cpu_temperature())
 
+    def test_process_group_shutdown(self):
+        import subprocess
+        import sys
+        for variant in ("xmrig", "xmrig_haos"):
+            spec = importlib.util.spec_from_file_location("guard", ROOT / variant / "rootfs/thermal_guard.py")
+            guard = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(guard)
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+            try:
+                guard.stop_process(proc)
+                self.assertIsNotNone(proc.poll())
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+
 if __name__ == "__main__":
     unittest.main()
