@@ -9,6 +9,7 @@ url: "https://github.com/Bearstorm/ha-xmrig-addon"
 
 arch:
   - amd64
+  - aarch64
 
 startup: services
 boot: auto
