@@ -4,7 +4,7 @@ description: >
   Lightweight XMRig miner for Home Assistant OS (HAOS).
   No MSR tuning, no host access, no privileged mode.
   Works with Protection Mode ON.
-version: "6.21.7"
+version: "6.21.8"
 url: "https://github.com/Bearstorm/ha-xmrig-addon"
 
 arch:
@@ -19,6 +19,7 @@ host_network: false
 host_pid: false
 
 options:
+  thermal_limit: 60
   pool: "pool.supportxmr.com"
   port: 443
   wallet: ""
@@ -27,6 +28,7 @@ options:
   priority: 2
 
 schema:
+  thermal_limit: int(40,90)
   pool: str
   port: int
   wallet: str
