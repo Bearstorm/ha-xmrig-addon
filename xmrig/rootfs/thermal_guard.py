@@ -14,7 +14,7 @@ def cpu_temperature():
     for path in glob.glob("/sys/class/hwmon/hwmon*/name"):
         try:
             name = Path(path).read_text().strip()
-            if name not in ("coretemp", "k10temp", "zenpower", "cpu_thermal"):
+            if name not in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "bcm2835_thermal", "raspberrypi_hwmon"):
                 continue
             for sensor in Path(path).parent.glob("temp*_input"):
                 value = float(sensor.read_text()) / 1000
@@ -24,7 +24,7 @@ def cpu_temperature():
             continue
     for path in Path("/sys/class/thermal").glob("thermal_zone*"):
         try:
-            if (path / "type").read_text().strip() not in ("x86_pkg_temp", "cpu-thermal", "cpu_thermal"):
+            if (path / "type").read_text().strip() not in ("x86_pkg_temp", "cpu-thermal", "cpu_thermal", "soc_thermal", "bcm2835_thermal"):
                 continue
             value = float((path / "temp").read_text()) / 1000
             if math.isfinite(value) and 0 < value <= 150:
@@ -64,6 +64,8 @@ def main():
         print("[thermal] Invalid limit; mining blocked", flush=True)
         return 1
     latch = Path("/data/thermal_lock")
+    if options.get("thermal_reset", False) and unsafe_reason(cpu_temperature(), limit) is None:
+        latch.unlink(missing_ok=True)
     if latch.exists():
         print("[thermal] Lock active; mining blocked. Clear lock explicitly after cooling.", flush=True)
         return 0
