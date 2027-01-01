@@ -136,6 +136,17 @@ https://github.com/Bearstorm/ha-xmrig-addon
 
 ---
 
+## CPU thermal protection (6.21.8)
+
+Both add-ons monitor Linux CPU temperature sensors every two seconds without additional host privileges. The hottest recognized CPU reading is used.
+
+- `thermal_limit`: integer in Celsius, 40–90, default 60.
+- `thermal_reset`: boolean, default false.
+- Missing readings or temperatures at or above the limit block or stop mining and persist a lock across restarts.
+- To clear a lock, set thermal_reset to false and start the add-on once, then set it to true and start again after cooling. Return the option to false after successful recovery.
+- If CPU sensors are not visible inside the container, mining is blocked. Do not disable host protection to bypass this safeguard.
+- ARM sensor recognition is included, but ARM64 builds and hardware compatibility are not yet validated. Current supported architecture remains amd64.
+
 ## ⚡ MSR Optimization (Advanced)
 
 MSR optimization may improve performance by **~20%** on supported Intel CPUs.
