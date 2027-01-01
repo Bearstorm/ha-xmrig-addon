@@ -64,8 +64,13 @@ def main():
         print("[thermal] Invalid limit; mining blocked", flush=True)
         return 1
     latch = Path("/data/thermal_lock")
-    if options.get("thermal_reset", False) and unsafe_reason(cpu_temperature(), limit) is None:
-        latch.unlink(missing_ok=True)
+    reset_seen = Path("/data/thermal_reset_seen")
+    if not options.get("thermal_reset", False):
+        reset_seen.unlink(missing_ok=True)
+    elif not reset_seen.exists():
+        reset_seen.touch()
+        if unsafe_reason(cpu_temperature(), limit) is None:
+            latch.unlink(missing_ok=True)
     if latch.exists():
         print("[thermal] Lock active; mining blocked. Clear lock explicitly after cooling.", flush=True)
         return 0
