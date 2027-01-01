@@ -1,4 +1,4 @@
-# 🪙 XMRig Miner Add-on for Home Assistant
+# 🪙 HACZE XMRig Miner 2.0 Add-on for Home Assistant
 
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Add--on-blue.svg)](https://www.home-assistant.io/)
@@ -28,8 +28,8 @@ Optimized for **x86_64 (amd64)** architecture and tuned for modern Intel (10th�
 
 | Your System | Install This Add-on |
 |-------------|---------------------|
-| Home Assistant OS (HAOS) | **XMRig Miner (HAOS Safe)** |
-| Home Assistant Supervised (Debian 12) | **XMRig Miner (Supervised / MSR)** |
+| Home Assistant OS (HAOS) | **HACZE XMRig Miner 2.0 (HAOS Safe)** |
+| Home Assistant Supervised (Debian 12) | **HACZE XMRig Miner 2.0 (Supervised / MSR)** |
 
 ### How to check your system:
 Go to:
@@ -77,13 +77,13 @@ Settings → System → About
 
 This repository contains **two separate add-ons**:
 
-### 🛡 XMRig Miner (HAOS Safe)
+### 🛡 HACZE XMRig Miner 2.0 (HAOS Safe)
 - Designed for Home Assistant OS
 - No MSR access
 - Works with Protection Mode ON
 - No host privileges required
 
-### ⚙ XMRig Miner (Supervised / MSR)
+### ⚙ HACZE XMRig Miner 2.0 (Supervised / MSR)
 - Designed for Debian 12 + Home Assistant Supervised
 - Supports MSR optimization
 - Requires elevated container privileges
@@ -115,8 +115,8 @@ https://github.com/Bearstorm/ha-xmrig-addon
 ```
 
 4. Choose the correct variant:
-   - **XMRig Miner (HAOS Safe)** for Home Assistant OS
-   - **XMRig Miner (Supervised / MSR)** for Debian 12 + Home Assistant Supervised
+   - **HACZE XMRig Miner 2.0 (HAOS Safe)** for Home Assistant OS
+   - **HACZE XMRig Miner 2.0 (Supervised / MSR)** for Debian 12 + Home Assistant Supervised
 5. Configure wallet and pool
 6. Start
 
