@@ -4,10 +4,26 @@ on:
   pull_request:
 jobs:
   test:
+    name: Validate addon source files
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - run: pip install pyyaml
+      - name: Validate add-on configuration and source
+        run: |
+          python - <<'PY'
+          import pathlib, yaml, ast
+          for variant in ("xmrig", "xmrig_haos"):
+              root = pathlib.Path(variant)
+              config = yaml.safe_load((root / "config.yaml").read_text())
+              assert config["version"] == "6.21.8"
+              assert "amd64" in config["arch"]
+              assert config["options"]["thermal_limit"] == 60
+              ast.parse((root / "rootfs/thermal_guard.py").read_text())
+          PY
+          bash -n xmrig/rootfs/run.sh
+          bash -n xmrig_haos/rootfs/run.sh
       - run: python -m unittest discover -s tests -v
