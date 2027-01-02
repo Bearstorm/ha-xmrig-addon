@@ -1,4 +1,4 @@
-# 🪙 XMRig Miner Add-on for Home Assistant
+# 🪙 HACZE XMRig Miner 2.0 Add-on for Home Assistant
 
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Add--on-blue.svg)](https://www.home-assistant.io/)
@@ -28,8 +28,8 @@ Optimized for **x86_64 (amd64)** architecture and tuned for modern Intel (10th�
 
 | Your System | Install This Add-on |
 |-------------|---------------------|
-| Home Assistant OS (HAOS) | **XMRig Miner (HAOS Safe)** |
-| Home Assistant Supervised (Debian 12) | **XMRig Miner (Supervised / MSR)** |
+| Home Assistant OS (HAOS) | **HACZE XMRig Miner 2.0 (HAOS Safe)** |
+| Home Assistant Supervised (Debian 12) | **HACZE XMRig Miner 2.0 (Supervised / MSR)** |
 
 ### How to check your system:
 Go to:
@@ -77,13 +77,13 @@ Settings → System → About
 
 This repository contains **two separate add-ons**:
 
-### 🛡 XMRig Miner (HAOS Safe)
+### 🛡 HACZE XMRig Miner 2.0 (HAOS Safe)
 - Designed for Home Assistant OS
 - No MSR access
 - Works with Protection Mode ON
 - No host privileges required
 
-### ⚙ XMRig Miner (Supervised / MSR)
+### ⚙ HACZE XMRig Miner 2.0 (Supervised / MSR)
 - Designed for Debian 12 + Home Assistant Supervised
 - Supports MSR optimization
 - Requires elevated container privileges
@@ -93,8 +93,8 @@ This repository contains **two separate add-ons**:
 
 ## 💻 System Requirements
 
-- **Architecture:** x86_64 (Intel or AMD)  
-- ARM devices (Raspberry Pi) are **NOT supported**
+- **Architecture:** x86_64 (Intel or AMD); ARM64 for HAOS Safe  
+- ARM64 devices (including 64-bit Raspberry Pi) are supported by HAOS Safe; hardware thermal validation is pending
 - **Minimum CPU:** 4 cores
 - **Recommended CPU:** Intel i5/i7 (10th Gen+) or AMD Ryzen 5+
 - **RAM:** 4GB minimum (8GB+ recommended if running Frigate)
@@ -115,8 +115,8 @@ https://github.com/Bearstorm/ha-xmrig-addon
 ```
 
 4. Choose the correct variant:
-   - **XMRig Miner (HAOS Safe)** for Home Assistant OS
-   - **XMRig Miner (Supervised / MSR)** for Debian 12 + Home Assistant Supervised
+   - **HACZE XMRig Miner 2.0 (HAOS Safe)** for Home Assistant OS
+   - **HACZE XMRig Miner 2.0 (Supervised / MSR)** for Debian 12 + Home Assistant Supervised
 5. Configure wallet and pool
 6. Start
 
@@ -135,6 +135,17 @@ https://github.com/Bearstorm/ha-xmrig-addon
 | `msr_mod` | Enables MSR optimization (Supervised variant only) | true |
 
 ---
+
+## CPU thermal protection (6.21.8)
+
+Both add-ons monitor Linux CPU temperature sensors every two seconds without additional host privileges. The hottest recognized CPU reading is used.
+
+- `thermal_limit`: integer in Celsius, 40–90, default 60.
+- `thermal_reset`: boolean, default false.
+- Missing readings or temperatures at or above the limit block or stop mining and persist a lock across restarts.
+- To clear a lock, set thermal_reset to false and start the add-on once, then set it to true and start again after cooling. Return the option to false after successful recovery.
+- If CPU sensors are not visible inside the container, mining is blocked. Do not disable host protection to bypass this safeguard.
+- HAOS Safe supports amd64 and aarch64 builds. Actual CPU sensor availability depends on the host; Raspberry Pi hardware validation is pending.
 
 ## ⚡ MSR Optimization (Advanced)
 
@@ -229,7 +240,7 @@ Performance depends on L3 cache and memory speed.
 
 ## ⚠ Known Limitations
 
-- ARM architecture not supported
+- 32-bit ARM is not supported; ARM64 is available in HAOS Safe only
 - MSR only benefits Intel CPUs
 - HAOS kernel security policies may block MSR
 - Cannot bypass kernel-level MSR restrictions
@@ -244,7 +255,7 @@ Performance depends on L3 cache and memory speed.
 - [ ] Add performance dashboard sensor entities
 - [ ] Add optional power usage estimation
 - [ ] Improve kernel compatibility detection
-- [ ] Add multi-arch build (future evaluation)
+- [ ] Validate ARM64 on physical hardware
 
 ---
 

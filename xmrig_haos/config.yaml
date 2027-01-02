@@ -1,14 +1,15 @@
-name: XMRig Miner (HAOS Safe)
+name: HACZE XMRig Miner 2.0 (HAOS Safe)
 slug: xmrig_haos
 description: >
   Lightweight XMRig miner for Home Assistant OS (HAOS).
   No MSR tuning, no host access, no privileged mode.
   Works with Protection Mode ON.
-version: "6.21.7"
+version: "6.21.8"
 url: "https://github.com/Bearstorm/ha-xmrig-addon"
 
 arch:
   - amd64
+  - aarch64
 
 startup: services
 boot: auto
@@ -19,6 +20,8 @@ host_network: false
 host_pid: false
 
 options:
+  thermal_limit: 60
+  thermal_reset: false
   pool: "pool.supportxmr.com"
   port: 443
   wallet: ""
@@ -27,6 +30,8 @@ options:
   priority: 2
 
 schema:
+  thermal_limit: int(40,90)
+  thermal_reset: bool
   pool: str
   port: int
   wallet: str
